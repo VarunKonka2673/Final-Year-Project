@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { API_BASE } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { 
   FileSpreadsheet, 
   UploadCloud, 
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 
 export default function BatchScanner() {
+  const { currentUser, verifyFirebaseAuthUser } = useAuth();
   const [file, setFile] = useState(null);
   const [loading, setLoading] = useState(false);
   const [batchResult, setBatchResult] = useState(null);
@@ -23,6 +25,11 @@ export default function BatchScanner() {
   const handleFileUpload = async (e) => {
     const uploadedFile = e.target.files[0];
     if (!uploadedFile) return;
+
+    // Verify user is in Firebase Auth before running batch scan service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     setFile(uploadedFile);
     setLoading(true);
 

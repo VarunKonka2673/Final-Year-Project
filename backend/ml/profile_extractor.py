@@ -757,9 +757,32 @@ class ProfileFeatureExtractor:
         features["has_url"] = 1 if ("http" in str(features.get("bio", "")) or "bit.ly" in str(features.get("bio", ""))) else features.get("has_url", 0)
         features["has_contact_info"] = 1 if any(w in str(features.get("bio", "")).lower() for w in ("@", "contact", "email", "dm")) else features.get("has_contact_info", 0)
 
+        # Behavioral velocity & Bot Quality Rules Detection
+        from backend.ml.nlp_engine import SocialGuardNLPEngine
+        bio_text = str(features.get("bio", ""))
+        post_text = str(features.get("recent_post", ""))
+        comb_text = f"{bio_text} {post_text}".strip()
+
+        has_promo = SocialGuardNLPEngine.detect_broadcast_promo(comb_text)
+        has_bait = SocialGuardNLPEngine.detect_comment_bait(comb_text)
+
+        if has_promo or has_bait:
+            features["spam_keyword_score"] = max(features.get("spam_keyword_score", 0), 0.85)
+            features["posting_frequency_per_day"] = max(features.get("posting_frequency_per_day", 0), 5.5)
+            features["bot_archetype"] = "Broadcast-Promo-Bot" if has_promo else "Comment-Interaction-Spammer"
+
+        if features["posts_count"] <= 1 and features["follower_count"] <= 1 and features["following_count"] >= 3:
+            features["bot_archetype"] = "Lurker-Follow-Bot"
+            features["posting_frequency_per_day"] = 0.0
+
+        if features["account_age_days"] <= 30 and features["posts_count"] >= 20:
+            features["bot_archetype"] = "Burst-Spam-Bot"
+            features["posting_frequency_per_day"] = max(features.get("posting_frequency_per_day", 0), 6.5)
+
         # Behavioral velocity metrics bounded defensively
         if features["posts_count"] > 0 and features["account_age_days"] > 0:
-            features["posting_frequency_per_day"] = round(features["posts_count"] / features["account_age_days"], 2)
+            calc_freq = round(features["posts_count"] / features["account_age_days"], 2)
+            features["posting_frequency_per_day"] = max(calc_freq, features.get("posting_frequency_per_day", 0.04))
             features["posting_frequency_per_day"] = max(0.04, min(100.0, features["posting_frequency_per_day"]))
 
         if features["follower_count"] > 0:

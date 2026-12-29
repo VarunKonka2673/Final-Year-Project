@@ -23,7 +23,7 @@ export default function FeedbackCard({
   historyId = null,
   onFeedbackSubmitted = null
 }) {
-  const { currentUser } = useAuth();
+  const { currentUser, verifyFirebaseAuthUser } = useAuth();
   const [selectedVerdict, setSelectedVerdict] = useState(null); // 'correct' | 'false_positive' | 'false_negative'
   const [notes, setNotes] = useState('');
   const [autoRetrain, setAutoRetrain] = useState(true);
@@ -41,6 +41,10 @@ export default function FeedbackCard({
       setErrorMessage('Please select whether this prediction is correct or incorrect.');
       return;
     }
+
+    // Verify user is in Firebase Auth before submitting feedback service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
 
     setSubmitting(true);
     setErrorMessage(null);

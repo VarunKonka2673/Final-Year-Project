@@ -260,7 +260,7 @@ const getLocalStorageValue = (key, fallback) => {
 };
 
 export default function SingleScanner() {
-  const { currentUser, isAdmin } = useAuth();
+  const { currentUser, isAdmin, verifyFirebaseAuthUser } = useAuth();
   // Always default to 'url' mode so link analyzer is prominently visible
   const [scanMode, setScanMode] = useState('url');
   const [profileUrl, setProfileUrl] = useState(() => getLocalStorageValue('sg_profileUrl', ''));
@@ -362,6 +362,12 @@ export default function SingleScanner() {
 
   const handleScan = async (e) => {
     if (e) e.preventDefault();
+    if (loading) return;
+
+    // Verify user is in Firebase Auth before running scan service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     setLoading(true);
     setError(null);
 
@@ -456,12 +462,21 @@ export default function SingleScanner() {
 
   const handleUrlScan = async (e) => {
     if (e) e.preventDefault();
+    if (loading) return;
+
+    // Verify user is in Firebase Auth before running scan service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     setLoading(true);
     setError(null);
     try {
       const response = await fetch(`${API_BASE}/api/predict/profile-link`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          ...(currentUser?.email ? { 'X-User-Email': currentUser.email } : {})
+        },
         body: JSON.stringify({ profile_url: profileUrl })
       });
       if (!response.ok) {
@@ -517,12 +532,19 @@ export default function SingleScanner() {
   };
 
   const handleRetrainWithCollected = async () => {
+    // Verify user is in Firebase Auth before retraining service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     setRetraining(true);
     setRetrainSuccess(null);
     try {
       const response = await fetch(`${API_BASE}/api/collector/retrain`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 
+          'Content-Type': 'application/json',
+          ...(currentUser?.email ? { 'X-User-Email': currentUser.email } : {})
+        },
         body: JSON.stringify({})
       });
       if (!response.ok) {

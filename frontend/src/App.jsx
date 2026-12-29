@@ -15,7 +15,15 @@ import { API_BASE } from './config';
 function MainLayout() {
   const [activeTab, setActiveTab] = useState('scanner');
   const [apiStatus, setApiStatus] = useState('checking...');
-  const { currentUser, isAdmin, loading } = useAuth();
+  const { currentUser, isAdmin, loading, verifyFirebaseAuthUser } = useAuth();
+
+  const handleTabChange = async (tab) => {
+    // Check if user is in Firebase Auth before navigating to another service tab
+    const verified = await verifyFirebaseAuthUser();
+    if (verified) {
+      setActiveTab(tab);
+    }
+  };
 
   useEffect(() => {
     const checkStatus = async () => {
@@ -35,6 +43,18 @@ function MainLayout() {
     return () => clearInterval(interval);
   }, []);
 
+  // While Firebase Auth is verifying on refresh/load, display secure auth checking screen
+  if (loading) {
+    return (
+      <div className="min-h-screen bg-[#050811] flex flex-col items-center justify-center text-slate-200">
+        <div className="w-12 h-12 border-4 border-cyan-500/20 border-t-cyan-500 rounded-full animate-spin mb-4" />
+        <p className="text-sm text-slate-300 font-mono tracking-wide">
+          Verifying Firebase Authentication status...
+        </p>
+      </div>
+    );
+  }
+
   // 1. "Don't show the website directly. Every normal user has to register first except the default admin."
   // If no user is logged in, show the full-screen secure Auth Portal
   if (!currentUser) {
@@ -49,7 +69,7 @@ function MainLayout() {
     <div className="min-h-screen flex flex-col bg-[#070b14] text-slate-100 selection:bg-cyan-500/30 selection:text-cyan-200">
       
       {/* Sticky Navigation Header */}
-      <Navbar activeTab={activeTab} setActiveTab={setActiveTab} apiStatus={apiStatus} />
+      <Navbar activeTab={activeTab} setActiveTab={handleTabChange} apiStatus={apiStatus} />
 
       {/* Main Content Viewport */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">

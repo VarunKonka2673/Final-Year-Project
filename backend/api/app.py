@@ -13,7 +13,7 @@ import time
 from collections import defaultdict
 from typing import Dict, Any, List, Optional
 import pandas as pd
-from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect, Header
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, PlainTextResponse, FileResponse
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -111,13 +111,18 @@ def root():
         "best_model": pipeline.model_suite.best_model_name if pipeline else "N/A"
     }
 
+def check_request_user_validity(user_email: Optional[str]):
+    if user_email and not relational_db.user_exists(user_email):
+        raise HTTPException(status_code=401, detail="User account has been deleted or not found in database.")
+
 @app.post("/api/predict")
-def predict_single_account(account: AccountInputSchema):
+def predict_single_account(account: AccountInputSchema, x_user_email: Optional[str] = Header(None)):
     """
     Classifies a single social media account profile.
     Returns real/fake verdict, ensemble confidence, risk score (0-100),
     individual model predictions, anomaly flags, and contributing risk factors.
     """
+    check_request_user_validity(x_user_email)
     if pipeline is None or not pipeline.is_trained:
         raise HTTPException(status_code=503, detail="SocialGuard pipeline is still initializing.")
     
@@ -129,11 +134,12 @@ def predict_single_account(account: AccountInputSchema):
         raise HTTPException(status_code=500, detail=f"Prediction error: {str(e)}")
 
 @app.post("/api/predict/profile-link")
-async def predict_profile_link(payload: Dict[str, str]):
+async def predict_profile_link(payload: Dict[str, str], x_user_email: Optional[str] = Header(None)):
     """
     Parses a social media profile link, extracts/generates features using ML
     heuristics/scraping, and evaluates it through the SocialGuard pipeline.
     """
+    check_request_user_validity(x_user_email)
     url = payload.get("profile_url", "").strip()
     if not url:
         raise HTTPException(status_code=400, detail="Profile URL is required.")
@@ -877,5 +883,54 @@ def api_remove_admin(admin_email: str, requestor_email: str):
         "message": f"Admin clearance revoked for {admin_email}",
         "admins": admins
     }
+
+
+@app.get("/api/auth/verify-user")
+def api_verify_user(email: str):
+    """
+    Checks whether a user exists in the database.
+    Used on app load/refresh and before service requests to ensure
+    deleted users cannot retain active sessions.
+    """
+    if not email:
+        return {"exists": False, "detail": "Email parameter required."}
+    email_clean = email.strip().lower()
+    exists = relational_db.user_exists(email_clean)
+    user_info = relational_db.get_user_by_email(email_clean) if exists else None
+    return {"exists": exists, "user": user_info}
+
+
+@app.get("/api/auth/users")
+def api_get_users(requestor_email: str):
+    """
+    Lists all registered users. Restricted to administrators.
+    """
+    if not relational_db.is_email_admin(requestor_email):
+        raise HTTPException(status_code=403, detail="Admin privileges required to view user roster.")
+    users = relational_db.get_all_users()
+    return {"users": users}
+
+
+@app.delete("/api/auth/users/delete")
+def api_delete_user(user_email: str, requestor_email: str):
+    """
+    Deletes a user account from the database. Restricted to administrators.
+    """
+    if not relational_db.is_email_admin(requestor_email):
+        raise HTTPException(status_code=403, detail="Admin privileges required to delete users.")
+    if user_email.strip().lower() == relational_db.DEFAULT_ADMIN_EMAIL.lower():
+        raise HTTPException(status_code=400, detail="Cannot delete default system administrator.")
+    
+    deleted = relational_db.delete_user(user_email)
+    if not deleted:
+        raise HTTPException(status_code=404, detail="User not found in database.")
+    
+    users = relational_db.get_all_users()
+    return {
+        "status": "success",
+        "message": f"User {user_email} deleted successfully.",
+        "users": users
+    }
+
 
 

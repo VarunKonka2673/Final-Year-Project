@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { API_BASE } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { 
   Database, 
   RefreshCw, 
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react';
 
 export default function DatasetExplorer() {
+  const { verifyFirebaseAuthUser } = useAuth();
   const [datasetData, setDatasetData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -42,6 +44,9 @@ export default function DatasetExplorer() {
 
   const handleRetrain = async (e) => {
     e.preventDefault();
+    // Verify user is still active in Firebase Auth and database before retraining
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
     setRetraining(true);
     setRetrainSuccess(null);
     try {

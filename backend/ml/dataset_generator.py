@@ -46,6 +46,14 @@ GENUINE_POSTS_SAMPLE = [
 ]
 
 BOT_SPAM_BIOS = [
+    # Anime / Media Broadcast & Comment-Bait Bot Profiles
+    "TVアニメ『紫禁城・御猫房』10月10日放送開始！宮廷に隠された秘密とは？みんなは観たい？ コメントで教えてね",
+    "TVアニメ『星降る王国のニナ』毎週月曜放送中！運命を変える恋と陰謀の行方は？感想をコメントで教えてね ✨",
+    "【公式最新情報】秋アニメ特別先行配信決定！豪華声優陣サイン色紙プレゼント！詳細はプロフリンク、欲しい人はコメントで教えてね 🎁",
+    "Daily Anime & Drama Streaming Broadcasts! Premiering new episodes tonight. What are your thoughts? Tell me in the comments below! 👇",
+    "Exclusive Series Premiere Alert! Airing starts this Friday. Who is your favorite character? Drop a comment below!",
+
+    # Phishing / Financial / Airdrop / Scams
     "FREE CRYPTO AIRDROP 🚀 Join our VIP Telegram channel NOW for 100x signals & instant payouts! Click link 👇",
     "🔥 DM FOR PAID PROMOTIONS 🔥 100% real growth, shoutouts, viral boosts! Best rates guaranteed!",
     "Earn $500-$2000 DAILY from home! Guaranteed passive income with our automated forex trading bot 💰",
@@ -59,6 +67,8 @@ BOT_SPAM_BIOS = [
 ]
 
 BOT_SPAM_POSTS_SAMPLE = [
+    "第1話放送まであと3日！宮廷の猫たちが大活躍！みんなの推し猫は誰？コメントで教えてね 🐾",
+    "最新話配信スタート！衝撃のラストシーンに涙...みんなはどう感じた？コメントで教えてね！",
     "🚨 MASSIVE AIRDROP ALERT 🚨 Claim your 5,000 $TOKEN immediately! Visit: https://claim-rewards-secure.xyz",
     "DM ME FOR INSTANT CRYPTO SIGNALS 💸 98% WIN RATE! DON'T MISS THIS 100X GEM! 🚀🚀",
     "Want free followers? Send DM to @boost_kings_official right now for instant 5,000 followers! 🔥",
@@ -66,9 +76,7 @@ BOT_SPAM_POSTS_SAMPLE = [
     "Win a brand new iPhone 16 Pro Max! Like, Retweet, and click the link in bio to enter the draw! 🎁",
     "Passive income made easy! Made $4,200 this week alone. WhatsApp mentor +1-800-SPAM-BOT now 📈",
     "HOT NEW TOKEN LAUNCHING ON UNISWAP IN 10 MINUTES! GET IN EARLY BEFORE IT MOONS 🌕🪙",
-    "Need fast loan approval without credit check? 0% interest for first 3 months! WhatsApp us today 💳",
-    "CONGRATULATIONS! Your account was randomly selected for our $500 cash drop! Claim now at reward-link 💵",
-    "Check out my exclusive spicy photos and private stream here: https://t.me/free_leak_scam_xyz 🔞"
+    "CONGRATULATIONS! Your account was randomly selected for our $500 cash drop! Claim now at reward-link 💵"
 ]
 
 # Neutral / ambiguous bios and posts used by BOTH classes to break TF-IDF separation
@@ -99,6 +107,10 @@ NEUTRAL_POSTS = [
 ]
 
 BOT_ARCHETYPES = [
+    "Broadcast-Promo-Bot",
+    "Lurker-Follow-Bot",
+    "Burst-Spam-Bot",
+    "Comment-Interaction-Spammer",
     "Crypto-Phishing-Bot",
     "Spam-Promoter-Bot",
     "Follower-Farm-Bot",
@@ -323,7 +335,31 @@ def generate_socialguard_dataset(num_samples: int = 6000, fake_ratio: float = 0.
         has_url = 1 if random.random() < 0.92 else 0
         has_contact_info = 1 if random.random() < 0.40 else 0
 
-        if archetype == "Follower-Farm-Bot":
+        if archetype == "Lurker-Follow-Bot":
+            # No posts, no followers, but follows others
+            following_count = int(np.random.uniform(50, 3200))
+            follower_count = 0 if random.random() < 0.85 else 1
+            posts_count = 0 if random.random() < 0.90 else 1
+            posting_frequency_per_day = 0.0
+            avg_engagement_rate = 0.0
+            account_age_days = int(np.random.exponential(scale=60) + 1)
+        elif archetype == "Broadcast-Promo-Bot" or archetype == "Comment-Interaction-Spammer":
+            # Syndicated broadcast promo with comment baiting (e.g. TVアニメ...)
+            following_count = int(np.random.uniform(300, 3500))
+            follower_count = int(np.random.uniform(5, 350))
+            posts_count = int(np.random.uniform(30, 450))
+            posting_frequency_per_day = round(float(np.random.uniform(5.0, 25.0)), 2)
+            avg_engagement_rate = round(float(np.random.uniform(0.05, 0.9)), 2)
+            account_age_days = int(np.random.exponential(scale=50) + 3)
+        elif archetype == "Burst-Spam-Bot":
+            # New account with high post count (>= 5 posts/day)
+            account_age_days = int(np.random.uniform(1, 14))
+            posts_count = int(np.random.uniform(25, 110))
+            posting_frequency_per_day = round(float(np.random.uniform(5.5, 30.0)), 2)
+            following_count = int(np.random.uniform(200, 2500))
+            follower_count = int(np.random.uniform(2, 80))
+            avg_engagement_rate = round(float(np.random.uniform(0.05, 0.7)), 2)
+        elif archetype == "Follower-Farm-Bot":
             following_count = int(np.random.uniform(4000, 7500))
             follower_count = int(np.random.uniform(5, 80))
             posts_count = int(np.random.uniform(0, 15))
@@ -356,6 +392,9 @@ def generate_socialguard_dataset(num_samples: int = 6000, fake_ratio: float = 0.
         # ~35% of bot accounts are "clean-looking" (hard positives — stealthy bots)
         is_ambiguous_bot = random.random() < 0.35
 
+        # New archetypes with defining bot signals must never be overridden by the ambiguous_bot block
+        _preserve_freq_age = archetype in ("Burst-Spam-Bot", "Lurker-Follow-Bot", "Broadcast-Promo-Bot", "Comment-Interaction-Spammer")
+
         if is_ambiguous_bot:
             # Stealthy bot: mimics genuine posting frequency and engagement
             like_to_share_ratio = round(float(np.random.uniform(2.5, 8.0)), 2)
@@ -368,8 +407,10 @@ def generate_socialguard_dataset(num_samples: int = 6000, fake_ratio: float = 0.
             repeated_text_ratio = round(float(np.random.uniform(0.15, 0.48)), 3)
             uppercase_ratio     = round(float(np.random.uniform(0.08, 0.28)), 3)
             # Key: stealthy bots have human-like posting frequency and age
-            posting_frequency_per_day = round(float(np.random.uniform(0.3, 3.5)), 2)
-            account_age_days = int(np.random.uniform(90, 600))
+            # (but preserve defining signals for new bot archetypes)
+            if not _preserve_freq_age:
+                posting_frequency_per_day = round(float(np.random.uniform(0.3, 3.5)), 2)
+                account_age_days = int(np.random.uniform(90, 600))
             avg_engagement_rate = round(float(np.random.uniform(1.0, 8.0)), 2)
         else:
             like_to_share_ratio = round(float(np.random.uniform(0.5, 4.5)), 2)
@@ -394,20 +435,32 @@ def generate_socialguard_dataset(num_samples: int = 6000, fake_ratio: float = 0.
         uppercase_ratio      = max(0.0, _add_noise(uppercase_ratio, 0.04, 0.0, 1.0))
 
         # Also add noise to key account-level features to break separability
-        posting_frequency_per_day = max(0.01, _add_noise(posting_frequency_per_day, 3.5, 0.01, 90.0))
-        account_age_days = max(1, int(_add_noise(float(account_age_days), 80.0, 1.0, 800.0)))
+        # For new bot archetypes with defining freq/age signals, use small noise so their
+        # burst/zero-presence characteristics are preserved in the training data.
+        if _preserve_freq_age:
+            posting_frequency_per_day = max(0.01, _add_noise(posting_frequency_per_day, 0.5, 0.01, 90.0))
+            account_age_days = max(1, int(_add_noise(float(account_age_days), 3.0, 1.0, 800.0)))
+        else:
+            posting_frequency_per_day = max(0.01, _add_noise(posting_frequency_per_day, 3.5, 0.01, 90.0))
+            account_age_days = max(1, int(_add_noise(float(account_age_days), 80.0, 1.0, 800.0)))
         avg_engagement_rate = max(0.01, _add_noise(avg_engagement_rate, 1.0, 0.01, 15.0))
 
         # Textual & NLP Signals
-        # 20% use neutral bio, 5% use a genuine post (stealthy bots in text space)
+        # Broadcast-Promo / Comment-Bait bots always use anime/broadcast bios and posts
+        _anime_bios = BOT_SPAM_BIOS[:5]   # first 5 entries are anime/broadcast bios
+        _anime_posts = BOT_SPAM_POSTS_SAMPLE[:2]  # first 2 entries are anime/comment-bait posts
         _bio_roll = random.random()
-        if _bio_roll < 0.20:
+        if archetype in ("Broadcast-Promo-Bot", "Comment-Interaction-Spammer"):
+            bio = random.choice(_anime_bios)
+        elif _bio_roll < 0.20:
             bio = random.choice(NEUTRAL_BIOS)
         else:
             bio = random.choice(BOT_SPAM_BIOS)
 
         _post_roll = random.random()
-        if _post_roll < 0.05:
+        if archetype in ("Broadcast-Promo-Bot", "Comment-Interaction-Spammer"):
+            recent_post = random.choice(_anime_posts)
+        elif _post_roll < 0.05:
             recent_post = random.choice(GENUINE_POSTS_SAMPLE)    # confounding sample
         elif _post_roll < 0.25:
             recent_post = random.choice(NEUTRAL_POSTS)

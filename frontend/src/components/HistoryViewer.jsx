@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 
 export default function HistoryViewer({ onSelectScanForInspect = null }) {
-  const { currentUser, isAdmin, role, openAuthModal } = useAuth();
+  const { currentUser, isAdmin, role, openAuthModal, verifyFirebaseAuthUser } = useAuth();
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -37,6 +37,10 @@ export default function HistoryViewer({ onSelectScanForInspect = null }) {
   const [retrainNotice, setRetrainNotice] = useState(null);
 
   const loadHistory = async () => {
+    // Verify user is in Firebase Auth before fetching history service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     setLoading(true);
     try {
       const data = await fetchScanHistory(currentUser, isAdmin);
@@ -55,6 +59,11 @@ export default function HistoryViewer({ onSelectScanForInspect = null }) {
   const handleDelete = async (id, e) => {
     if (e) e.stopPropagation();
     if (!window.confirm('Delete this history record?')) return;
+
+    // Verify user is in Firebase Auth before delete service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     try {
       const updated = await deleteHistoryRecord(id, currentUser);
       setHistory(prev => prev.filter(item => item.id !== id));
@@ -68,6 +77,10 @@ export default function HistoryViewer({ onSelectScanForInspect = null }) {
       ? 'Clear ALL system history records for all users?' 
       : 'Clear your personal search history?';
     if (!window.confirm(confirmMsg)) return;
+
+    // Verify user is in Firebase Auth before clear service
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
 
     try {
       await clearAllHistory(currentUser, isAdmin);

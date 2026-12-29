@@ -209,6 +209,57 @@ def register_user(email: str, password: str, display_name: str = "") -> Dict[str
         "role": role
     }
 
+def user_exists(email: str) -> bool:
+    """Checks whether a user exists in the database by email."""
+    if not email:
+        return False
+    email_clean = email.strip().lower()
+    if email_clean == DEFAULT_ADMIN_EMAIL.lower():
+        return True
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id FROM users WHERE LOWER(email) = ?", (email_clean,))
+    row = cursor.fetchone()
+    conn.close()
+    return bool(row)
+
+def get_user_by_email(email: str) -> Optional[Dict[str, Any]]:
+    """Retrieves safe user information by email."""
+    if not email:
+        return None
+    email_clean = email.strip().lower()
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, email, display_name, role, created_at FROM users WHERE LOWER(email) = ?", (email_clean,))
+    row = cursor.fetchone()
+    conn.close()
+    return dict(row) if row else None
+
+def get_all_users() -> List[Dict[str, Any]]:
+    """Returns all registered users excluding password hashes."""
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("SELECT id, email, display_name, role, created_at FROM users ORDER BY created_at DESC")
+    rows = [dict(r) for r in cursor.fetchall()]
+    conn.close()
+    return rows
+
+def delete_user(email: str) -> bool:
+    """Deletes a user from the database (protects default admin)."""
+    if not email:
+        return False
+    email_clean = email.strip().lower()
+    if email_clean == DEFAULT_ADMIN_EMAIL.lower():
+        return False
+    conn = get_db_connection()
+    cursor = conn.cursor()
+    cursor.execute("DELETE FROM users WHERE LOWER(email) = ?", (email_clean,))
+    cursor.execute("DELETE FROM admins WHERE LOWER(email) = ?", (email_clean,))
+    affected = cursor.rowcount > 0
+    conn.commit()
+    conn.close()
+    return affected
+
 def authenticate_user(email: str, password: str) -> Optional[Dict[str, Any]]:
     email_clean = email.strip().lower()
     conn = get_db_connection()

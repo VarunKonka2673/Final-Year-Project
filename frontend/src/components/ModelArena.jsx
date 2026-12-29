@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { API_BASE } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { 
   Trophy, 
   BarChart3, 
@@ -15,6 +16,7 @@ import {
 } from 'lucide-react';
 
 export default function ModelArena() {
+  const { verifyFirebaseAuthUser } = useAuth();
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [selectedModel, setSelectedModel] = useState(null);
@@ -24,6 +26,9 @@ export default function ModelArena() {
   const accuracyCardRef = useRef(null);
 
   const fetchEvaluation = async () => {
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) return;
+
     setLoading(true);
     try {
       const res = await fetch(`${API_BASE}/api/models/evaluation`);

@@ -184,7 +184,62 @@ class SocialGuardPipeline:
         # 2. Anomaly Engine Scoring
         anomaly_res = self.anomaly_engine.score_anomaly_single(X_vector)
 
-        # 3. Archetype Heuristic Classifier
+        # 3. Specific Bot Quality Signals (Cross-Platform Behavioral & Content Heuristics)
+        raw_posts = float(account_data.get("posts_count", engineered_dict.get("posts_count", 0)))
+        raw_followers = float(account_data.get("follower_count", account_data.get("followers", engineered_dict.get("follower_count", 0))))
+        raw_following = float(account_data.get("following_count", account_data.get("following", engineered_dict.get("following_count", 0))))
+        raw_freq = float(account_data.get("posting_frequency_per_day", engineered_dict.get("posting_frequency_per_day", 0)))
+        raw_age = float(account_data.get("account_age_days", engineered_dict.get("account_age_days", 365)))
+
+        # Quality 1 & 3: High Interaction Comment Bait / Broadcast Promo Bio
+        has_comment_bait = bool(text_nlp_feats.get("has_comment_bait", 0)) or self.nlp_engine.detect_comment_bait(combined_text)
+        has_broadcast_promo = bool(text_nlp_feats.get("has_broadcast_promo", 0)) or self.nlp_engine.detect_broadcast_promo(combined_text)
+
+        # Quality 2: No post and no followers, but follows others (Lurker/Scraper/Follow-Farm Bot)
+        is_zero_presence_lurker = (raw_posts <= 1 and raw_followers <= 1 and raw_following >= 3)
+
+        # Quality 4: Posting frequency >= 5.0 posts/day frequently
+        is_high_frequency = (raw_freq >= 5.0)
+
+        # Quality 5: High posts on new account
+        is_new_account_burst = (
+            (raw_age <= 30 and raw_posts >= 20) or
+            (raw_age <= 14 and raw_posts >= 10) or
+            (raw_age <= 5 and raw_posts >= 5) or
+            (raw_age < 60 and (raw_posts / max(1.0, raw_age)) >= 3.0)
+        )
+
+        # Inject detected signals into engineered_dict for archetype and explainability
+        engineered_dict["has_comment_bait"] = int(has_comment_bait)
+        engineered_dict["has_broadcast_promo"] = int(has_broadcast_promo)
+        engineered_dict["is_zero_presence_lurker"] = int(is_zero_presence_lurker)
+        engineered_dict["is_high_frequency"] = int(is_high_frequency)
+        engineered_dict["is_new_account_burst"] = int(is_new_account_burst)
+        engineered_dict["raw_posts"] = raw_posts
+        engineered_dict["raw_followers"] = raw_followers
+        engineered_dict["raw_following"] = raw_following
+        engineered_dict["raw_age"] = raw_age
+        engineered_dict["raw_freq"] = raw_freq
+
+        # Calibrated Consensus Fusion with Rule-Based Overrides
+        bot_flags_count = sum([is_zero_presence_lurker, has_broadcast_promo, is_high_frequency, is_new_account_burst, has_comment_bait])
+
+        if is_zero_presence_lurker or has_broadcast_promo or (is_high_frequency and is_new_account_burst) or (is_high_frequency and has_comment_bait) or bot_flags_count >= 2:
+            ensemble_res["is_fake"] = 1
+            ensemble_res["ensemble_verdict"] = "Fake / Fraudulent"
+            forced_floor = 92.5 if is_zero_presence_lurker else (89.0 if has_broadcast_promo else 82.0)
+            ensemble_res["risk_score"] = round(max(ensemble_res["risk_score"], forced_floor), 2)
+            ensemble_res["confidence_pct"] = round(max(ensemble_res["confidence_pct"], 94.0), 2)
+        elif is_high_frequency or is_new_account_burst or has_comment_bait:
+            boost = 35.0 if is_new_account_burst else (28.0 if is_high_frequency else 22.0)
+            adjusted_score = min(98.0, ensemble_res["risk_score"] + boost)
+            if adjusted_score >= 50.0:
+                ensemble_res["is_fake"] = 1
+                ensemble_res["ensemble_verdict"] = "Fake / Fraudulent"
+            ensemble_res["risk_score"] = round(adjusted_score, 2)
+            ensemble_res["confidence_pct"] = round(max(ensemble_res["confidence_pct"], adjusted_score), 2)
+
+        # 4. Archetype Heuristic Classifier
         predicted_archetype = self._determine_archetype(engineered_dict, ensemble_res["risk_score"])
 
         # 4. Risk Level Categorization
@@ -249,11 +304,19 @@ class SocialGuardPipeline:
             else:
                 return "Genuine-Casual-User"
         else:
-            if feat.get("spam_keyword_score", 0) > 0.3:
+            if feat.get("has_broadcast_promo", 0) == 1:
+                return "Broadcast-Promo-Bot"
+            elif feat.get("is_zero_presence_lurker", 0) == 1:
+                return "Lurker-Follow-Bot"
+            elif feat.get("is_new_account_burst", 0) == 1:
+                return "Burst-Spam-Bot"
+            elif feat.get("has_comment_bait", 0) == 1:
+                return "Comment-Interaction-Spammer"
+            elif feat.get("spam_keyword_score", 0) > 0.3:
                 return "Crypto-Phishing-Bot"
-            elif feat.get("posting_frequency_per_day", 0) > 15.0:
+            elif feat.get("posting_frequency_per_day", 0) >= 5.0 or feat.get("is_high_frequency", 0) == 1:
                 return "Spam-Promoter-Bot"
-            elif feat.get("following_count", 0) > 2500 and feat.get("follower_count", 0) < 150:
+            elif feat.get("following_count", 0) > 2000 and feat.get("follower_count", 0) < 150:
                 return "Follower-Farm-Bot"
             elif feat.get("repeated_text_ratio", 0) > 0.4:
                 return "Automated-Content-Scraper"
@@ -264,9 +327,43 @@ class SocialGuardPipeline:
         """Generates human-readable explanations of why the account was flagged or cleared."""
         factors = []
 
-        # Account age
-        age = feat.get("account_age_days", 0)
-        if age < 30:
+        # 1. Zero posts, Zero followers, but follows others
+        raw_posts = feat.get("raw_posts", feat.get("posts_count", 0))
+        raw_followers = feat.get("raw_followers", feat.get("follower_count", 0))
+        raw_following = feat.get("raw_following", feat.get("following_count", 0))
+        if feat.get("is_zero_presence_lurker", 0) == 1 or (raw_posts <= 1 and raw_followers <= 1 and raw_following >= 3):
+            factors.append({
+                "factor": "Zero-Presence Lurker / Follow-Spam Pattern",
+                "severity": "CRITICAL",
+                "detail": f"Account has {int(raw_posts)} posts and {int(raw_followers)} followers, yet follows {int(raw_following)} other accounts. This 0-post / 0-follower asymmetric pattern is characteristic of automated scraper, follower-farming, or stealth bot rings."
+            })
+
+        # 2. Syndicated Broadcast / Anime Copypasta Bio
+        if feat.get("has_broadcast_promo", 0) == 1:
+            factors.append({
+                "factor": "Syndicated Media Broadcast Copypasta",
+                "severity": "CRITICAL",
+                "detail": "Bio or post matches syndicated broadcast copypasta templates (e.g. anime/drama premiere announcements with mystery prompts), a prominent signature of bulk promo bot campaigns."
+            })
+
+        # 3. High Interaction Comment Solicitation / Comment Bait
+        if feat.get("has_comment_bait", 0) == 1:
+            factors.append({
+                "factor": "High-Interaction Comment Baiting",
+                "severity": "CRITICAL",
+                "detail": "Content actively solicits user replies ('コメントで教えてね' / 'tell me in comments') to artificially manipulate social platform engagement ranking algorithms."
+            })
+
+        # 4. Account age & New account post dumping
+        age = feat.get("raw_age", feat.get("account_age_days", 0))
+        if feat.get("is_new_account_burst", 0) == 1 or (age < 30 and raw_posts >= 20):
+            rate = raw_posts / max(1.0, age)
+            factors.append({
+                "factor": "High-Volume Post Dumping on Fresh Account",
+                "severity": "CRITICAL",
+                "detail": f"Account age is only {int(age)} days but already contains {int(raw_posts)} posts (~{rate:.1f} posts/day). Bot rings frequently dump content in rapid bursts immediately upon account creation."
+            })
+        elif age < 30:
             factors.append({
                 "factor": "Extremely Fresh Account",
                 "severity": "HIGH",
@@ -285,7 +382,7 @@ class SocialGuardPipeline:
                 "detail": f"Account age is {int(age)} days, confirming an established authentic social presence."
             })
 
-        # Follower/Following ratio
+        # 5. Follower/Following ratio
         ratio = feat.get("follower_to_following_ratio", 0)
         following = feat.get("following_count", 0)
         followers = feat.get("follower_count", 0)
@@ -295,29 +392,29 @@ class SocialGuardPipeline:
                 "severity": "CRITICAL",
                 "detail": f"Account follows {int(following)} users but only has {int(followers)} followers (Ratio: {ratio:.3f})."
             })
-        elif 0.3 <= ratio <= 15.0 and following > 0:
+        elif 0.3 <= ratio <= 15.0 and following > 0 and raw_posts > 1:
             factors.append({
                 "factor": "Organic Network Follower Ratio",
                 "severity": "SAFE",
                 "detail": f"Follower-to-following ratio exhibits natural bidirectional human social clustering."
             })
 
-        # Posting frequency
-        freq = feat.get("posting_frequency_per_day", 0)
-        if freq > 20:
+        # 6. Posting frequency (>= 5 posts/day)
+        freq = feat.get("raw_freq", feat.get("posting_frequency_per_day", 0))
+        if freq >= 5.0 or feat.get("is_high_frequency", 0) == 1:
             factors.append({
-                "factor": "Superhuman Posting Velocity",
-                "severity": "CRITICAL",
-                "detail": f"Posting {freq:.1f} posts/day exceeds typical human physiological limits, indicating script automation."
+                "factor": "High-Frequency Daily Posting (>= 5.0 posts/day)",
+                "severity": "CRITICAL" if freq >= 15.0 else "HIGH",
+                "detail": f"Posting velocity ({freq:.1f} posts/day) meets or exceeds the automated spam threshold (>= 5 posts/day), indicating programmatic cron-based content syndication."
             })
-        elif 0.01 <= freq <= 3.0:
+        elif 0.01 <= freq <= 3.0 and raw_posts > 0:
             factors.append({
                 "factor": "Human Posting Cadence",
                 "severity": "SAFE",
                 "detail": f"Posting velocity ({freq:.2f} posts/day) matches organic human social media habits."
             })
 
-        # NLP Spam keywords
+        # 7. NLP Spam keywords
         spam_score = feat.get("spam_keyword_score", 0)
         if spam_score > 0.3:
             factors.append({
@@ -325,14 +422,14 @@ class SocialGuardPipeline:
                 "severity": "HIGH",
                 "detail": f"Text contains high concentration of known scam keywords (Airdrop/Giveaway/DM triggers)."
             })
-        elif spam_score == 0.0 and feat.get("has_profile_pic", 0) == 1:
+        elif spam_score == 0.0 and feat.get("has_profile_pic", 0) == 1 and feat.get("has_broadcast_promo", 0) == 0:
             factors.append({
                 "factor": "Clean Linguistic & Media Profile",
                 "severity": "SAFE",
                 "detail": "Zero spam keywords detected with complete profile media artifacts."
             })
 
-        # Circadian entropy
+        # 8. Circadian entropy
         entropy = feat.get("active_hours_entropy", 0)
         if entropy < 1.5 and entropy > 0:
             factors.append({
@@ -341,7 +438,7 @@ class SocialGuardPipeline:
                 "detail": "Active hours entropy is unnaturally low, indicating automated 24/7 cron schedules without human sleep cycles."
             })
 
-        # Isolation anomaly
+        # 9. Isolation anomaly
         if anomaly.get("is_anomaly", False) and ensemble["is_fake"] == 1:
             factors.append({
                 "factor": "Outlier Behavioral Vector (Isolation Forest)",

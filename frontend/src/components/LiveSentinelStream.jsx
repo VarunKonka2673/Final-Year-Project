@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { API_BASE } from '../config';
+import { useAuth } from '../context/AuthContext';
 import { 
   Radio, 
   Play, 
@@ -13,12 +14,19 @@ import {
 } from 'lucide-react';
 
 export default function LiveSentinelStream() {
+  const { verifyFirebaseAuthUser } = useAuth();
   const [isRunning, setIsRunning] = useState(true);
   const [streamEvents, setStreamEvents] = useState([]);
   const [metrics, setMetrics] = useState({ total: 0, fake: 0, genuine: 0 });
   const intervalRef = useRef(null);
 
   const fetchTick = async () => {
+    // Verify user is still active before each stream fetch
+    const isAuthValid = await verifyFirebaseAuthUser();
+    if (!isAuthValid) {
+      setIsRunning(false);
+      return;
+    }
     try {
       const res = await fetch(`${API_BASE}/api/stream/simulate-tick`);
       const data = await res.json();
